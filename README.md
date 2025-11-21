@@ -10,11 +10,18 @@ which are directly deducted from the product prices. (The higher the commission 
 
 ## Environment Setup
 
+### Viewing the Database (Optional)
+
+To easily view the tables and data in the database (`database.db`), you can use the **SQLite Viewer** extension in VS Code:
+
+1. Open VS Code and go to **Extensions**.
+2. Search for **SQLite** or **SQLite Viewer** and install it.
+3. Right-click on the file `database/database.db` → **Open Database**.
+4. Explore the **Tables**, **Data**, and **Structure** tabs to see the records and columns.
+
 # Python==3.13.7
 1. Clone or download the project to your machine.
 2. Create and activate the virtual environment:
-
-To run the project:
 
 ````bash
 # Windows
@@ -56,6 +63,7 @@ http://127.0.0.1:8000/docs
 # In the terminal, type .\start.bat
 ````
 
+----------------------------------------------------------------------------------------------------------------------------------------------------
 
 ## VERSÃO EM PORTUGUES
 ## Projeto de API de Restaurantes
@@ -71,11 +79,18 @@ sendo essa descontada diretamente no valor dos produtos. (Quanto maior a comissa
 
 ## Configuração do ambiente
 
+### Visualizando o banco de dados (opcional)
+
+Para facilitar a visualização das tabelas e dados do banco (`database.db`), você pode usar a extensão **SQLite Viewer** no VS Code:
+
+1. Abra o VS Code e vá em **Extensions**.
+2. Busque por **SQLite** ou **SQLite Viewer** e instale.
+3. Clique com o botão direito no arquivo `database/database.db` → **Open Database**.
+4. Acesse as abas **Tables**, **Data** e **Structure** para ver os registros e colunas.
+
 # Python==3.13.7
 1. Clone ou baixe o projeto para sua máquina.
 2. Crie e ative a virtual environment:
-
-Para executar o projeto:
 
 ````bash
 # Windows

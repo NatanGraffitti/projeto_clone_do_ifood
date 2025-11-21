@@ -1,16 +1,18 @@
 class Product:
     _next_pk_product = 1  
 
-    def __init__(self, pk: int, product_name: str, price: float):
-        self._pk = pk
-        if pk >= Product._next_pk_product:
-            Product._next_pk_product = pk + 1
-        self._product_name = product_name
-        self._price = price
+class Product:
+    def __init__(self, product_name, price, pk=None):
+        self.product_name = product_name
+        self.price = price
+        self.pk = pk
 
     @property
     def pk(self):
         return self._pk
+    @pk.setter
+    def pk(self, value):
+        self._pk = value
 
 # ----------------------------------------- #
 
@@ -21,6 +23,8 @@ class Product:
     def product_name(self, new_product_name: str):
         if not isinstance(new_product_name, str) or not new_product_name.strip():
             raise ValueError("Nome do produto nao deve ficar vazio, favor preencher.")
+        if len(new_product_name.strip()) <= 4:
+            raise ValueError("Nome do produto deve ter mais de 4 caracteres.")
         self._product_name = new_product_name.strip()
 
 # ----------------------------------------- #

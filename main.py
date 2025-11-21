@@ -1,73 +1,69 @@
-from fastapi import FastAPI
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from database.db import DB
 from models.product import Product
 from models.restaurant import Restaurant
+from database.repository import repository
+import traceback
 import re
 
 app = FastAPI()
 
+db = DB()
+
 @app.get("/routes")
 def list_routes():
-    route_info = []
-    for route in app.routes:
-        methods = list(route.methods)
-        path = route.path
-        route_info.append({"path": path, "methods": methods})
-    return route_info
+    return [
+        {"path": r.path, "methods": list(r.methods)}
+        for r in app.routes
+    ]
 
 @app.get("/")
 def root():
     return {"message": "Servidor funcionando!"}
-DATABASE = DB(add_fake_data=True)
 
 @app.post("/restaurants")
-def create_restaurant(email: str, password: str, restaurant_name: str, commission_percent: float):
+def create_restaurant(email: str, password: str, restaurant_name: str, commission: float):
     """
-    API 1: Creates a single restaurant, save in the database with name 'DATABASE', and return a JSON answer with the status and infos.
+    API 1: Creates a single restaurant, save on the database, and send message if everything is ok, else return a HTTP 400 Bad Request
     """    
-    existing_emails = [restaurant.email.lower() for restaurant in DATABASE.get_restaurants()]
+    validate_email(email)
+    validate_password(password)
+    validate_name(restaurant_name)
+    validate_commission_percent(commission)
+
+    email = email.lower()
+    
+    existing = repository.get_restaurant_by_email(email)
+    if existing:
+        raise HTTPException(status_code=409, detail="Já existe um restaurante com este e-mail.")
+
+    new_restaurant = Restaurant(
+        email=email.lower(),
+        password=password,
+        restaurant_name=restaurant_name,
+        commission_percent=commission,
+    )
 
     try:
-        validate_email(email, existing_emails)
-        validate_password(password)
-        validate_name(restaurant_name)
-        validate_commission_percent(commission_percent)
+        db.create_restaurant(new_restaurant)
+    except Exception as e:
+        print("\nERRO AO CRIAR RESTAURANTE")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Erro interno no servidor.")
 
-        new_restaurant = Restaurant(
-            pk=None,
-            email=email.lower(),
-            password=password,
-            restaurant_name=restaurant_name,
-            commission_percent=commission_percent,
-            menu=[]
-        )            
-    except (HTTPException, ValueError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    DATABASE.create_restaurant(new_restaurant)
     return {
         "message": "Restaurante criado com sucesso",
-        "restaurant": {
-            "id": new_restaurant.pk,
-            "email": new_restaurant.email,
-            "restaurant_name": new_restaurant.restaurant_name,
-            "commission": new_restaurant.commission_percent,
-            "menu": new_restaurant.menu
-        }
+        "id": new_restaurant.pk
     }
 
-#validations
 def validate_name(restaurant_name: str):
     if len(restaurant_name.strip()) <= 10:
         raise HTTPException(status_code=400, detail="O nome do restaurante deve ter mais de 10 caracteres")
 
-def validate_email(email: str, existing_emails: list):
+def validate_email(email: str):
     if not re.match(r"^[a-zA-Z0-9]+@[a-zA-Z0-9]+\.[a-z]+$", email):
         raise HTTPException(status_code=400, detail="E-mail inválido")
-    if email.lower() in existing_emails:
-        raise HTTPException(status_code=400, detail="E-mail já cadastrado")
-    
+
 def validate_password(password: str):
     if len(password) < 5:
         raise HTTPException(status_code=400, detail="Sua senha deve ter no minimo 5 caracteres, refaça por favor.")
@@ -76,149 +72,83 @@ def validate_password(password: str):
     if not any(caractere.isupper() for caractere in password):
         raise HTTPException(status_code=400, detail="A senha deve ter pelo menos uma letra maiúscula.")
     if not any(caractere.isdigit() for caractere in password):
-        raise HTTPException(status_code=400, detail="A senha deve ter pelo menos um número.")
-    
+        raise HTTPException(status_code=400, detail="A senha deve conter pelo menos um número.")
+
 def validate_commission_percent(commission_percent: float):
     if commission_percent < 0:
         raise HTTPException(status_code=400, detail="A comissão deve ser um valor positivo.")
 
-# ----------------------------------------- #
-
 @app.post("/restaurants/menu")
-def add_product(email: str, password: str, name: str, price: str): 
-    """
-    API 2: Creates a product for a restaurant, check the input, and if something is wrong return an error mesage.
-    """
-    try:
-        price = float(price.replace(",", "."))
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Preço inválido. Use número com ponto ou vírgula.")
+def add_product(email: str, password: str, name: str, price: float): 
+    restaurant = db.get_restaurant(email, password)
+    if not restaurant:
+        raise HTTPException(status_code=401, detail="E-mail ou senha incorretos")
 
-    restaurant = DATABASE.get_restaurant(email, password)
-    if restaurant is None:
-        raise HTTPException(status_code=401, detail="E-mail ou senha incorreto, digite novamente.")
     if len(name.strip()) <= 4:
-        raise HTTPException(status_code=400, detail="O nome do produto deve ter mais de 4 caracteres")
-    if any(product.product_name.lower() == name.lower() for product in restaurant.menu):
-        raise HTTPException(status_code=400, detail="Produto com esse nome já existe no menu")
+        raise HTTPException(status_code=400, detail="Nome do produto deve ter mais de 4 caracteres")
     if price <= 0:
-        raise HTTPException(status_code=400, detail="O preço do produto deve ser maior que 0")
+        raise HTTPException(status_code=400, detail="Preço deve ser maior que 0")
 
-    new_product_id = DATABASE._next_product_id()
-    restaurant.menu.append(Product(pk=new_product_id, product_name=name, price=price))
+    product = Product(product_name=name, price=price)
+    db.add_product(restaurant["id"], product)
 
-    DATABASE.save_data() 
     return {
-    "message": f"Produto {name} adicionado com sucesso!",
-    "product": {
-        "name": name,
-        "price": round(price, 2)
+        "message": f"Produto {name} adicionado!",
+        "product_id": product.pk
     }
-}
-
-# ----------------------------------------- #
 
 @app.delete("/restaurants/menu")
 def delete_product(email: str, password: str, product_id: int):
-    """
-    API 3: Deletes a product for a given restaurant, or returns a error message if the restaurant or product is not found.
-    """
-    restaurant = DATABASE.get_restaurant(email, password)
-    if restaurant is None:
-        raise HTTPException(status_code=401, detail="E-mail ou senha incorreto, digite novamente.")
+    restaurant = db.get_restaurant(email, password)
+    if not restaurant:
+        raise HTTPException(status_code=401, detail="E-mail ou senha incorreto")
     
-    product_excluded = next((product for product in restaurant.menu if product.pk == product_id), None)
-    if not product_excluded:
-        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    cursor = db.conn.cursor()
+    cursor.execute(
+        "DELETE FROM products WHERE id = ? AND restaurant_id = ?",
+        (product_id, restaurant["id"])
+    )
+    db.conn.commit()
+
+    if cursor.rowcount > 0:
+        return {"message": f"Produto {product_id} deletado!"}
     
-    restaurant.delete_product(product_id)
-    DATABASE.save_data()
-
-    return {"message": f"Produto ID: {product_id} removido com sucesso!"}
-
-# ----------------------------------------- #
+    raise HTTPException(status_code=404, detail="Produto não encontrado ou não pertence a este restaurante.")
 
 @app.get("/restaurants/menu")
 def list_products(email: str, password: str):
-    """
-    API Extra: Lists all products from a restaurant with both full price and net price (after commission).
-    """
-    restaurant = DATABASE.get_restaurant(email, password)
+    restaurant = db.get_restaurant(email, password)
     if not restaurant:
-        raise HTTPException(status_code=401, detail="E-mail ou senha incorreto.")
+        raise HTTPException(status_code=401, detail="E-mail ou senha incorreto")
 
-    if not restaurant.menu:
-        raise HTTPException(status_code=404, detail="Nenhum produto encontrado no menu.")
-    
-    DATABASE.save_data() 
-    return [
-        {
-            "product_name": product.product_name,
-            "preco": round(product.price, 2)
-            #,"valor_liquido": round(product.commission_percent_or_net_revenue(restaurant.commission_percent), 2)
-        }
-        for product in restaurant.menu
-    ]
-
-def restaurant_to_dict(restaurant: Restaurant):
-    """
-    Convert a Restaurant object into a dictionary serializable by FastAPI 
-    """
-    DATABASE.save_data() 
-    return {
-        "pk": restaurant.pk,
-        "email": restaurant.email,
-        "restaurant_name": restaurant.restaurant_name,
-        "commission_percent": restaurant.commission_percent,
-        "menu": [
-            {"pk": product.pk, "product_name": product.product_name, "price": product.price} 
-            for product in restaurant.menu
-        ]
-    }
-
-# ----------------------------------------- #
+    products = db.get_menu(restaurant["id"])
+    return {"menu": products}
 
 @app.get("/restaurants")
 def get_restaurants_list():
-    """
-    API 4: List all restaurants sorted from the highest to the lowest commission in JSON, else returns an error status code.
-    """
-    restaurants = DATABASE.get_restaurants()
-
-    if not restaurants:
-        raise HTTPException(status_code=404, detail="Nenhum restaurante encontrado.")
-    
+    restaurants = db.get_restaurants()
     restaurants.sort(key=lambda r: (-r.commission_percent, r.restaurant_name.lower()))
-    # the list is sorted from highest to lowest commission; if two commissions are equal, the tie is broken by alphabetical order of the restaurant name
 
-    DATABASE.save_data() 
     return [
         {
             "id": r.pk,
             "email": r.email,
             "restaurant_name": r.restaurant_name,
-            "commission_percent": r.commission_percent,  
-            "menu_count": len(r.menu)  
+            "commission_percent": r.commission_percent,
+            "menu_count": len(r.menu)
         }
-        for r in restaurants ]
-
-# ----------------------------------------- #
+        for r in restaurants
+    ]
 
 @app.patch("/restaurants")
-def update_commission(email: str, password: str, commission_percent: float):
-    """
-    API 5: Updates a commission of a restaurant
-    """
-   
-    restaurant = DATABASE.get_restaurant(email, password)
+def update_commission(email: str, password: str, commission: float):
+    restaurant = db.get_restaurant(email, password)
+
     if not restaurant:
-        raise HTTPException(status_code=401, detail="E-mail ou senha incorreto.")
-    
-    validate_commission_percent(commission_percent)
-    restaurant.commission_percent = commission_percent 
-    DATABASE.save_data() 
-    return {
-        "message": "Comissão atualizada com sucesso",
-        "restaurant_id": restaurant.pk,
-        "commission_percent": commission_percent
-    }
+        raise HTTPException(status_code=401, detail="E-mail ou senha incorreto")
+
+    success = db.update_commission(restaurant["id"], commission)
+    if not success:
+        raise HTTPException(status_code=500, detail="Erro ao atualizar a comissão")
+
+    return {"message": f"Comissão atualizada para {commission}% com sucesso!"}
